@@ -1,0 +1,46 @@
+name: Jednorazowe opublikowanie podpisanego APK
+on:
+  push:
+    paths:
+      - '.github/workflows/import-current-apk.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish_signed_apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pobierz zweryfikowane APK z prywatnego projektu
+        shell: bash
+        env:
+          TEMP_APK_ARCHIVE_URL: 'https://sdmntprnorthcentralus.oaiusercontent.com/files/00000000-257c-822f-af19-98c24853c740/raw?se=2026-12-08T10%3A01%3A28Z&sp=r&sv=2026-06-06&sr=b&scid=2e00b9cd-9189-5a38-b328-012b84c9231e&skoid=b5d2651b-fef3-4bb0-a03b-ca59cc22929b&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-08T05%3A39%3A42Z&ske=2026-12-09T05%3A39%3A42Z&sks=b&skv=2026-06-06&sig=lw67ZO79X2YTkMeFNxbe6edKch91QpKPI%2ByLnpRddAg%3D'
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --connect-timeout 15 --max-time 150 \
+            "$TEMP_APK_ARCHIVE_URL" -o "$RUNNER_TEMP/signed-apk.zip"
+          unzip -t "$RUNNER_TEMP/signed-apk.zip"
+          mkdir -p MojTrening/updates
+          unzip -p "$RUNNER_TEMP/signed-apk.zip" app-release.apk > MojTrening/updates/MojTrening.apk
+          test "$(stat -c %s MojTrening/updates/MojTrening.apk)" -gt 100000
+          file MojTrening/updates/MojTrening.apk
+      - name: Przygotuj manifest aktualizacji
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_SHA256="$(sha256sum MojTrening/updates/MojTrening.apk | cut -d' ' -f1)"
+          printf '{"versionCode":2001,"versionName":"1.3","apkUrl":"https://daicheq.github.io/MojTrening/updates/MojTrening.apk","sha256":"%s"}\n' "$APK_SHA256" > MojTrening/updates/latest.json
+          cat MojTrening/updates/latest.json
+      - name: Opublikuj pliki na GitHub Pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add MojTrening/updates/MojTrening.apk MojTrening/updates/latest.json
+          if git diff --cached --quiet; then
+            echo "Pliki aktualizacji już są opublikowane"
+          else
+            git commit -m "Opublikuj podpisane APK MojTrening 1.3 (versionCode 2001)"
+            git push origin HEAD:main
+          fi
