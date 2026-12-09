@@ -1,0 +1,42 @@
+name: Publikuj podpisany APK 1.4.1
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-1-4-1.yml'
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pobierz podpisany APK z zakończonego builda
+        shell: bash
+        env:
+          ARTIFACT_URL: 'https://sdmntprcentralus.oaiusercontent.com/files/00000000-ab30-81f5-829f-f1e9c8db366a/raw?se=2026-12-09T12%3A47%3A11Z&sp=r&sv=2026-06-06&sr=b&scid=a60140fb-e8c1-5a95-bc76-0418d9d12791&skoid=2757bbe4-5137-4324-975b-acedc0bad279&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-09T01%3A53%3A31Z&ske=2026-12-10T01%3A53%3A31Z&sks=b&skv=2026-06-06&sig=kzDBgXiZ42s/27/JLbZsk5trUPlEGZJ08nwl90CK194%3D'
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 "$ARTIFACT_URL" -o "$RUNNER_TEMP/signed.zip"
+          unzip -t "$RUNNER_TEMP/signed.zip"
+          mkdir -p MojTrening/updates
+          unzip -p "$RUNNER_TEMP/signed.zip" app-release.apk > MojTrening/updates/MojTrening.apk
+          test "$(stat -c %s MojTrening/updates/MojTrening.apk)" -gt 100000
+      - name: Zapisz manifest wersji 1.4.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA="$(sha256sum MojTrening/updates/MojTrening.apk | cut -d' ' -f1)"
+          printf '{"versionCode":2003,"versionName":"1.4.1","apkUrl":"https://daicheq.github.io/MojTrening/updates/MojTrening.apk","sha256":"%s"}\n' "$SHA" > MojTrening/updates/latest.json
+      - name: Opublikuj aktualizację
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add MojTrening/updates/MojTrening.apk MojTrening/updates/latest.json
+          if git diff --cached --quiet; then
+            echo "Już aktualne"
+          else
+            git commit -m "Mój trening 1.4.1 — nowe przerwy i poprawiony pasek Androida"
+            git push origin HEAD:main
+          fi
