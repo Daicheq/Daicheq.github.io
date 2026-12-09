@@ -1,0 +1,44 @@
+name: Jednorazowo opublikuj Mój trening 1.4.2
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-1-4-2.yml'
+permissions:
+  contents: write
+jobs:
+  publish_signed_apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pobierz APK z potwierdzonym podpisem
+        shell: bash
+        env:
+          TEMP_SIGNED_APK_URL: 'https://sdmntprcentralus.oaiusercontent.com/files/00000000-47c8-81f5-b8a4-12cc8084af88/raw?se=2026-12-09T13%3A00%3A40Z&sp=r&sv=2026-06-06&sr=b&scid=4c678394-c762-550b-8acf-fca5deb5168d&skoid=2757bbe4-5137-4324-975b-acedc0bad279&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-09T10%3A45%3A59Z&ske=2026-12-10T10%3A45%3A59Z&sks=b&skv=2026-06-06&sig=N7LPEhKfFkPq5BJjrvcNinxXahxtwZQ3/TX8vo2kvx8%3D'
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --connect-timeout 15 --max-time 150 \
+            "$TEMP_SIGNED_APK_URL" -o "$RUNNER_TEMP/signed-apk.zip"
+          unzip -t "$RUNNER_TEMP/signed-apk.zip"
+          mkdir -p MojTrening/updates
+          unzip -p "$RUNNER_TEMP/signed-apk.zip" app-release.apk > MojTrening/updates/MojTrening.apk
+          test "$(stat -c %s MojTrening/updates/MojTrening.apk)" -gt 100000
+      - name: Przygotuj manifest aktualizacji 1.4.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_SHA256="$(sha256sum MojTrening/updates/MojTrening.apk | cut -d' ' -f1)"
+          printf '{"versionCode":2004,"versionName":"1.4.2","apkUrl":"https://daicheq.github.io/MojTrening/updates/MojTrening.apk","sha256":"%s"}\n' "$APK_SHA256" > MojTrening/updates/latest.json
+          cat MojTrening/updates/latest.json
+      - name: Udostępnij publiczną aktualizację
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add MojTrening/updates/MojTrening.apk MojTrening/updates/latest.json
+          if git diff --cached --quiet; then
+            echo "Manifest i APK są już aktualne"
+          else
+            git commit -m "Opublikuj podpisane Mój trening 1.4.2 — powiadomienia i dokładny timer"
+            git push origin HEAD:main
+          fi
